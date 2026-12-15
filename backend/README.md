@@ -1,99 +1,20 @@
-# Python FastAPI Starter
+# Ad-SuperSense backend
 
-This is a starter project for a Python FastAPI application.
+FastAPI service that finds ad slots in a video and generates the ad. See the [main README](../README.md) for how the pipeline works.
 
-## Features
+| File | Role |
+|---|---|
+| `src/hotspot_detector.py` | Ad-slot detection: retention peaks (SciPy) matched to scene cuts (OpenCV), frame extraction |
+| `src/generate_ad.py` | Ad generation: product compositing with Gemini 3.1 Flash Image, intro and outro clips with Veo 3.1 |
+| `src/main.py` | API: `POST /analyze`, `GET /hotspots/{video_id}`, `GET /generate-ad` |
+| `sample_retention.csv` | Example retention curve (`timestamp_sec,retention_percentage`) |
 
-- GET endpoint
-- POST endpoint
-- CORS middleware configured to allow all origins
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.8+
-- pip
-
-### Installation
-
-1. **Clone the repository:**
-
-    ```bash
-    git clone <repository-url>
-    cd <repository-directory>
-    ```
-
-2. **Create a virtual environment:**
-
-    ```bash
-    python3 -m venv venv
-    ```
-
-3. **Activate the virtual environment:**
-
-    - **On macOS and Linux:**
-
-        ```bash
-        source venv/bin/activate
-        ```
-
-    - **On Windows:**
-
-        ```bash
-        venv\Scripts\activate
-        ```
-
-4. **Install the dependencies:**
-
-    ```bash
-    pip3 install -r requirements.txt
-    ```
-
-### Running the Application
-
-To run the application, use the following command:
+## Run
 
 ```bash
-uvicorn src.main:app --reload
+pip install -r requirements.txt
+export GEMINI_API_KEY=your_key
+cd src && uvicorn main:app --reload --port 8000
 ```
 
-The application will be available at `http://127.0.0.1:8000`.
-
-## API Endpoints
-
-### GET /
-
-- **Description:** A simple endpoint that returns a "Hello World" message.
-- **Response:**
-
-    ```json
-    {
-      "Hello": "World"
-    }
-    ```
-
-### POST /items/
-
-- **Description:** Creates a new item.
-- **Request Body:**
-
-    ```json
-    {
-      "name": "string",
-      "description": "string",
-      "price": "float",
-      "tax": "float"
-    }
-    ```
-
-- **Response:** The created item.
-
-    ```json
-    {
-      "name": "string",
-      "description": "string",
-      "price": "float",
-      "tax": "float"
-    }
-    ```
+Interactive docs: http://localhost:8000/docs

@@ -1,156 +1,59 @@
-# Gemini-3-Paris-Hackathon
+# Ad-SuperSense
 
-AI-powered YouTube ad injection pipeline. Finds peak-energy moments in any YouTube video and generates a frame-accurate handoff package for AI ad rendering.
+**1st place, Google DeepMind Gemini 3 Hackathon, Paris (2026)** · $50,000 in Gemini API credits · [Featured by 42 Paris](https://www.linkedin.com/posts/42paris_42paris-42beyondthecode-activity-7441881588356833280-Qgoc)
 
----
+AI ad insertion for YouTube creators: find the moments in a video where an ad fits, then generate an ad that blends into the scene, in the creator's own setting.
 
-## Architecture
+<!-- Add a screenshot or a GIF of the demo here: ![Demo](docs/demo.png) -->
 
-```
-browser-extension/          Chrome Extension (Plasmo + React)
-  contents/                   Injects UI into YouTube Studio upload flow
-  assets/                     Static brand assets
+## How it works
 
-app/                        Node.js / TypeScript engine
-  src/lib/placement.ts        Scoring engine — finds injection points
-  src/lib/gemini-service.ts   Gemini API bridge (mock → real)
-  handoff.ts                  CLI + exportable analyzeVideo() function
-  server.ts                   Express server (port 8080)
-  main.py                     FastAPI server (port 8000) ← main backend
-  outputs/                    Generated frames + handoff.json (gitignored)
+1. **Find the ad slots** (`backend/src/hotspot_detector.py`). The detector reads the video's retention curve exported from YouTube Studio, finds its peaks with SciPy, and detects scene cuts with OpenCV (HSV histogram difference between frames). Each retention peak is matched to the nearest scene cut, so the ad starts where viewers are watching and the picture already changes. For each slot it extracts two frames: one second before the cut, and at the cut.
+2. **Generate the ad** (`backend/src/generate_ad.py`). Gemini 3.1 Flash Image composites the product into the frame. Veo 3.1 then generates an intro clip and an outro clip that interpolate between the original frames and the product shot, with a spoken script. The clips are merged into one ad video.
+3. **Serve it** (`backend/src/main.py`). A FastAPI service exposes the pipeline:
 
-backend/                    Separate video analysis service
-  src/main.py                 FastAPI hotspot detector (file upload API)
-```
-
----
-
-## Prerequisites
-
-- **Node.js 18+** and npm
-- **Python 3.8+**
-- **ffmpeg** + **yt-dlp** — `brew install ffmpeg yt-dlp`
-- **FastAPI + uvicorn** — `pip install fastapi uvicorn`
-
----
-
-## 1 — FastAPI Handoff Server
-
-Serves injection spots and frame images to the Chrome Extension.
-
-```bash
-cd app
-uvicorn main:app --reload --port 8000
-```
-
-| Route | Description |
+| Route | What it does |
 |---|---|
-| `GET /api/spots/{video_id}` | Analyze video or return cached result |
-| `GET /outputs/{video_id}/spot_N/frame_a.jpg` | Extracted frame (static) |
-| `GET /health` | Health check |
-| `GET /docs` | Swagger UI |
+| `POST /analyze` | Upload a video and its retention CSV, get the top N ad slots |
+| `GET /hotspots/{video_id}` | Download a YouTube video with yt-dlp and return its ad slots (uses a sample retention curve) |
+| `GET /generate-ad` | Generate the ad video for one slot and a product image |
 
-**Example:**
+4. **Show it to the creator** (`browser-extension/`). A Chrome extension built with Plasmo adds the ad slots to the YouTube Studio upload flow. `app/` holds a TypeScript prototype of the slot scoring and a CLI used during the demo; its Gemini call is a stub, the real Gemini and Veo calls live in `backend/`.
+
+## Team and my part
+
+Built in a team at the hackathon. **My part: the backend.** I wrote the ad-slot detection (`hotspot_detector.py`: retention peaks, scene cuts, frame extraction) and the FastAPI service that connects detection and generation (`main.py`).
+
+## Run the backend
+
+Requires Python 3.9+, ffmpeg and yt-dlp, and a Gemini API key for ad generation.
+
 ```bash
-curl http://localhost:8000/api/spots/dQw4w9WgXcQ
+cd backend
+pip install -r requirements.txt
+export GEMINI_API_KEY=your_key
+cd src && uvicorn main:app --reload --port 8000
 ```
 
-First call downloads + analyzes the video (~30s). Subsequent calls return instantly from cache (`app/outputs/VIDEO_ID/handoff.json`).
+API docs: http://localhost:8000/docs
 
----
+The detector also runs on its own:
 
-## 2 — Chrome Extension
+```bash
+cd backend/src
+python hotspot_detector.py --video video.mp4 --retention ../sample_retention.csv --output_dir frames/ --top_n 3
+```
 
-Built with [Plasmo](https://docs.plasmo.com/). Injects an ad placement panel into the YouTube Studio upload flow.
+## Run the Chrome extension
 
-### Install dependencies
 ```bash
 cd browser-extension
 npm install
-```
-
-### Dev mode (auto-reload)
-```bash
 npm run dev
 ```
 
-### Load in Chrome
-1. Open `chrome://extensions`
-2. Enable **Developer mode** (top right)
-3. Click **Load unpacked**
-4. Select `browser-extension/build/chrome-mv3-dev`
+Then open `chrome://extensions`, enable Developer mode, click "Load unpacked" and select `browser-extension/build/chrome-mv3-dev`.
 
-### How it connects to the API
-When you open a YouTube video upload page, the extension reads the `v=VIDEO_ID` from the URL and calls:
-```
-GET http://localhost:8000/api/spots/{video_id}
-```
-The real injection timestamps replace the default fixed positions on the timeline.
+## Stack
 
----
-
-## 3 — Run Everything at Once
-
-```bash
-./scripts/dev.sh
-```
-
-Starts the FastAPI server (port 8000) and the Plasmo dev watcher in parallel.
-
----
-
-## 4 — CLI (no server needed)
-
-```bash
-cd app
-
-# Analyze + extract frames
-npx tsx handoff.ts VIDEO_ID
-
-# Scores only (skip ffmpeg)
-npx tsx run-local.ts VIDEO_ID --no-frames
-```
-
-Output is saved to `app/outputs/VIDEO_ID/`:
-```
-outputs/
-└── VIDEO_ID/
-    ├── handoff.json      ← clean JSON for teammates
-    ├── spot_1/
-    │   ├── frame_a.jpg   ← injection point frame
-    │   └── frame_b.jpg   ← 5s later (visual reference)
-    ├── spot_2/
-    └── spot_3/
-```
-
----
-
-## handoff.json contract
-
-```json
-{
-  "video_id": "string",
-  "spots": [
-    {
-      "id": "spot_1",
-      "timestamp_seconds": 256.223,
-      "frame_a_time": 256.223,
-      "frame_b_time": 256.323,
-      "frame_a_path": "http://localhost:8000/outputs/VIDEO_ID/spot_1/frame_a.jpg",
-      "frame_b_path": "http://localhost:8000/outputs/VIDEO_ID/spot_1/frame_b.jpg"
-    }
-  ]
-}
-```
-
-`frame_a_time` → injection point (AI ad starts here)  
-`frame_b_time` → `frame_a + 0.1s` (renderer contract)  
-Paths are full URLs when served via the API, relative when read from disk.
-
----
-
-## Gemini Integration (TODO)
-
-`app/src/lib/gemini-service.ts` is currently mocked. To activate:
-1. Add `GEMINI_API_KEY=your_key` to `app/.env`
-2. Implement the TODO block in `gemini-service.ts`
+Python · FastAPI · OpenCV · SciPy · pandas · Gemini 3.1 Flash Image · Veo 3.1 · yt-dlp · TypeScript · Plasmo

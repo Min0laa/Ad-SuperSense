@@ -5,4 +5,5 @@ opencv-python-headless
 pandas
 numpy
 scipy
-google-genaipillow
+google-genai
+pillow
